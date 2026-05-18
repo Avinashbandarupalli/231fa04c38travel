@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel Planner</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- Include jsPDF library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+    <header>
+        <h1>Globewiz</h1>
+        <p>Plan your trip within your budget</p>
+        <button onclick="logout()">Logout</button>
+    </header>
+
+    <main>
+        <section id="form-section">
+            <h2 align="center">Enter Your Travel Preferences</h2>
+            <form id="travel-form">
+                <label for="budget">Enter Budget ($): </label>
+                <input type="number" id="budget" name="budget" required>
+
+                <label for="people">Number of People: </label>
+                <input type="number" id="people" name="people" required>
+
+                <label for="trip-type">Select Trip Type: </label>
+                <select id="trip-type" name="trip-type">
+                    <option value="vacation">Vacation</option>
+                    <option value="devotional">Devotional</option>
+                    <option value="adventure">Adventure</option>
+                    <option value="business">Business</option>
+                </select>
+
+                <button type="button" onclick="planTrip()">Plan My Trip</button>
+            </form>
+        </section>
+
+        <section id="results-section" style="display: none;">
+            <h2>Suggested Plan</h2>
+            <div id="suggested-places"></div>
+            <div id="suggested-hotels"></div>
+            <button onclick="downloadDetails()" class="download-btn">Download Details as PDF</button>
+        </section>
+    </main>
+
+    <footer>
+        <p>© 2025 Travel Planner</p>
+    </footer>
+    <form id="trip-form">
+        <input type="text" id="destination" placeholder="Destination" required>
+        <input type="text" id="place" placeholder="Place" required>
+        <input type="text" id="hotel" placeholder="Hotel" required>
+        <input type="number" id="budget" placeholder="Budget" required>
+        <textarea id="description" placeholder="Description" required></textarea>
+        <input type="text" id="image" placeholder="Image URL">
+        <button type="submit">Add Trip</button>
+    </form>
+    <script>
+        document.getElementById('trip-form').addEventListener('submit', function (e) {
+    e.preventDefault(); // Prevent the form from reloading the page
+
+    const formData = {
+        destination: document.getElementById('destination').value,
+        place: document.getElementById('place').value,
+        hotel: document.getElementById('hotel').value,
+        budget: document.getElementById('budget').value,
+        description: document.getElementById('description').value,
+        image: document.getElementById('image').value,
+    };
+
+    // Send the data to your backend via a POST request
+    fetch('http://localhost:5000/trips', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(formData),
+    })
+    .then(response => response.json()) // Parse the response as JSON
+    .then(data => {
+        console.log('Success:', data); // Log the success message and returned data
+        alert('Trip added successfully!'); // Optional: Show a success message to the user
+    })
+    .catch(error => {
+        console.error('Error:', error); // Log any errors that occur
+        alert('An error occurred while adding the trip.'); // Optional: Show an error message
+    });
+});
+
+    </script>    
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            if (!localStorage.getItem("token")) {
+                window.location.href = "login.html";
+            }
+        });
+
+        function logout() {
+            localStorage.removeItem("token");
+            window.location.href = "login.html";
+        }
+
+        function planTrip() {
+            const budget = parseInt(document.getElementById("budget").value);
+            const people = parseInt(document.getElementById("people").value);
+            const tripType = document.getElementById("trip-type").value;
+
+            if (!budget || !people || !tripType) {
+                alert("Please fill in all fields.");
+                return;
+            }
+
+            const budgetPerPerson = budget / people;
+            const destinations = getDestinations(budgetPerPerson, tripType);
+
+            if (destinations.length === 0) {
+                alert("Sorry, we couldn't find any suitable destinations for your budget and preferences.");
+                return;
+            }
+
+            document.getElementById("results-section").style.display = "block";
+            document.getElementById("suggested-places").innerHTML = '';
+            document.getElementById("suggested-hotels").innerHTML = '';
+
+            let destinationsHTML = '<h3>Choose Your Destination:</h3>';
+            destinationsHTML += '<div class="destinations-container">';
+
+            destinations.forEach((destination, index) => {
+                destinationsHTML += `
+                    <div class="destination-option" onclick="selectDestination(${index})">
+                        <h4>${destination.name}</h4>
+                        <img src="${destination.image}" alt="${destination.name}" width="200" height="150">
+                        <p>Estimated cost per person: $${destination.costPerPerson}</p>
+                        <p>${destination.description}</p>
+                        <button class="select-btn" id="destination-${index}">Select</button>
+                    </div>
+                `;
+            });
+
+            destinationsHTML += '</div>';
+            document.getElementById("suggested-places").innerHTML = destinationsHTML;
+            window.availableDestinations = destinations;
+        }
+
+        function selectDestination(index) {
+            const selectedDestination = window.availableDestinations[index];
+
+            document.querySelectorAll('.destination-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+
+            document.querySelectorAll('.destination-option')[index].classList.add('selected');
+
+            const placesToVisit = getPlaces(selectedDestination.name);
+            const hotels = getHotels(selectedDestination.name, parseInt(document.getElementById("budget").value), parseInt(document.getElementById("people").value));
+
+            let placesHTML = '<h3>Places to Visit in ' + selectedDestination.name + ':</h3>';
+            placesHTML += '<div class="places-container">';
+
+            placesToVisit.forEach(place => {
+                placesHTML += `
+                    <div class="result-item place-option">
+                        <h4>${place.name}</h4>
+                        <img src="${place.image}" alt="${place.name}" width="200" height="150">
+                        <p>${place.description}</p>
+                        <label>
+                            <input type="checkbox" class="place-checkbox" value="${place.name}"> Add to itinerary
+                        </label>
+                    </div>
+                `;
+            });
+
+            placesHTML += '</div>';
+            document.getElementById("suggested-places").innerHTML = placesHTML;
+
+            let hotelsHTML = '<h3>Hotels in ' + selectedDestination.name + ':</h3>';
+            hotelsHTML += '<div class="hotels-container">';
+
+            hotels.forEach((hotel, index) => {
+                hotelsHTML += `
+                    <div class="result-item hotel-option">
+                        <h4>${hotel.name}</h4>
+                        <img src="${hotel.image}" alt="${hotel.name}" width="200" height="150">
+                        <p>Rating: ${hotel.rating} ⭐</p>
+                        <p>Cost: $${hotel.cost} per night</p>
+                        <p>${hotel.description}</p>
+                        <label>
+                            <input type="radio" name="hotel-selection" class="hotel-radio" value="${hotel.name}"> Select this hotel
+                        </label>
+                    </div>
+                `;
+            });
+
+            hotelsHTML += '</div>';
+            document.getElementById("suggested-hotels").innerHTML = hotelsHTML;
+            window.selectedDestination = selectedDestination;
+        }
+
+        function downloadDetails() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            const selectedPlaces = Array.from(document.querySelectorAll('.place-checkbox:checked')).map(checkbox => checkbox.value);
+            const selectedHotel = document.querySelector('.hotel-radio:checked').value;
+
+            const tripSummary = {
+                destination: window.selectedDestination.name,
+                budget: parseInt(document.getElementById("budget").value),
+                people: parseInt(document.getElementById("people").value),
+                tripType: document.getElementById("trip-type").value,
+                hotel: selectedHotel,
+                places: selectedPlaces,
+                transportation: getTransportationDetails(window.selectedDestination.name, document.getElementById("trip-type").value)
+            };
+
+            // Add content to PDF
+            doc.setFontSize(18);
+            doc.text("Trip Details", 10, 10);
+            doc.setFontSize(12);
+            doc.text(`Destination: ${tripSummary.destination}`, 10, 20);
+            doc.text(`Budget: $${tripSummary.budget}`, 10, 30);
+            doc.text(`Number of People: ${tripSummary.people}`, 10, 40);
+            doc.text(`Trip Type: ${tripSummary.tripType}`, 10, 50);
+            doc.text(`Selected Hotel: ${tripSummary.hotel}`, 10, 60);
+            doc.text("Places to Visit:", 10, 70);
+            tripSummary.places.forEach((place, index) => {
+                doc.text(`- ${place}`, 15, 80 + (index * 10));
+            });
+            doc.text(`Transportation Details: ${tripSummary.transportation}`, 10, 90 + (tripSummary.places.length * 10));
+
+            // Save the PDF
+            doc.save("trip-details.pdf");
+        }
+
+        function getTransportationDetails(destinationName, tripType) {
+            const transportationData = {
+                "Maldives": "Flights to Malé International Airport followed by speedboat transfers to your resort.",
+                "Goa": "Direct flights to Goa International Airport or train services to Madgaon Railway Station.",
+                "Varanasi": "Flights to Lal Bahadur Shastri International Airport or train services to Varanasi Junction.",
+                "Rishikesh": "Flights to Dehradun Airport followed by a 1-hour drive to Rishikesh.",
+                "Nepal": "Flights to Tribhuvan International Airport in Kathmandu.",
+                "Singapore": "Direct flights to Singapore Changi Airport.",
+                "Bali": "Flights to Ngurah Rai International Airport followed by taxi or shuttle services.",
+                "Jerusalem": "Flights to Ben Gurion Airport followed by a train or taxi to Jerusalem.",
+                "Costa Rica": "Flights to Juan Santamaría International Airport followed by domestic transfers.",
+                "New Zealand": "Flights to Auckland Airport followed by domestic flights or car rentals.",
+                "Dubai": "Direct flights to Dubai International Airport.",
+                "Tokyo": "Flights to Narita or Haneda Airport followed by train or taxi services."
+            };
+
+            return transportationData[destinationName] || "Transportation details not available.";
+        }
+
+        function getDestinations(budgetPerPerson, tripType) {
+            const allDestinations = {
+                vacation: [
+                    { 
+                        name: "Maldives", 
+                        image: "https://www.fodors.com/wp-content/uploads/2019/01/Maldives2.gif", 
+                        costPerPerson: 5000,
+                        description: "Crystal clear waters, white sandy beaches, and luxury overwater bungalows await in this tropical paradise."
+                    },
+                    { 
+                        name: "Goa", 
+                        image: "https://cdn.urlaubsguru.at/wp-content/uploads/2017/10/Beach-in-Goa-iStock-157579910.jpg", 
+                        costPerPerson: 1000,
+                        description: "India's beach paradise with a unique blend of Indian and Portuguese cultures, famous for its beaches and nightlife."
+                    },
+                    { 
+                        name: "Bali", 
+                        image: "https://www.holidify.com/images/cmsuploads/compressed/Pura_Bratan_Bali_20190726104655.jpg", 
+                        costPerPerson: 2000,
+                        description: "A tropical paradise with stunning beaches, lush rice terraces, and a vibrant culture and spirituality."
+                    }
+                ],
+                devotional: [
+                    { 
+                        name: "Varanasi", 
+                        image: "https://media.patheos.com/~/media/patheos-images/images/sacred-spaces/bulk/12_varanasi_01_credit-tscreationz-shutterstock.jpg", 
+                        costPerPerson: 800,
+                        description: "One of the world's oldest continuously inhabited cities and a major religious hub in India."
+                    },
+                    { 
+                        name: "Rishikesh", 
+                        image: "https://www.travelescape.in/wp-content/uploads/2019/04/6.-Taken-from-HolidayTravel.jpg", 
+                        costPerPerson: 1200,
+                        description: "The 'Yoga Capital of the World' nestled in the foothills of the Himalayas along the holy Ganges River."
+                    },
+                    { 
+                        name: "Jerusalem", 
+                        image: "https://arc-anglerfish-arc2-prod-bostonglobe.s3.amazonaws.com/public/2NLH3EU7SMI6NDDGV72TIACVPE.jpg", 
+                        costPerPerson: 3000,
+                        description: "A sacred city for three major religions with ancient historical sites and spiritual significance."
+                    }
+                ],
+                adventure: [
+                    { 
+                        name: "Nepal", 
+                        image: "https://res.cloudinary.com/jerrick/image/upload/c_scale,q_auto/5f64929e6532ec001db683d0.jpg", 
+                        costPerPerson: 1800,
+                        description: "Home to Mount Everest and the Himalayas, offering world-class trekking and mountaineering."
+                    },
+                    { 
+                        name: "Costa Rica", 
+                        image: "https://www.travelandleisure.com/thmb/c7C73BF5wsFzdCnBX9Iz-jWoT2U=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/playa-hermosa-costa-rica_HERO_CRBEACH1122-2f3b789fad87446cb36cd642c062200c.jpg", 
+                        costPerPerson: 2500,
+                        description: "A paradise for eco-tourists with zip-lining, whitewater rafting, and incredible biodiversity."
+                    },
+                    { 
+                        name: "New Zealand", 
+                        image: "https://cdn.kimkim.com/files/a/content_articles/featured_photos/3117192df163b1c655a6081e58961533bd8e1afe/big-317a87546e8649aae22e694d77523453.jpg", 
+                        costPerPerson: 4000,
+                        description: "The adventure capital of the world featuring bungee jumping, hiking, and spectacular landscapes."
+                    }
+                ],
+                business: [
+                    { 
+                        name: "Singapore", 
+                        image: "https://as1.ftcdn.net/v2/jpg/05/50/67/02/1000_F_550670265_zIMZUDc4GFu0ktPySMkjYMiWPSLjsjfU.jpg", 
+                        costPerPerson: 3000,
+                        description: "A global financial hub with excellent infrastructure and a perfect blend of cultures."
+                    },
+                    { 
+                        name: "Dubai", 
+                        image: "https://www.yonder.fr/sites/default/files/destinations/A-Burj-Al-Arab-Dubai-1.jpg", 
+                        costPerPerson: 4000,
+                        description: "A modern business metropolis with luxurious accommodations and world-class conference facilities."
+                    },
+                    { 
+                        name: "Tokyo", 
+                        image: "https://tse1.mm.bing.net/th?id=OIP.xZiLk7RRtUqNegjIrSW1zAHaE8&pid=Api&P=0&h=180", 
+                        costPerPerson: 4500,
+                        description: "Japan's capital combines ultramodern and traditional, with excellent business amenities."
+                    }
+                ]
+            };
+
+            const possibleDestinations = (allDestinations[tripType] || []).filter(
+                destination => destination.costPerPerson <= budgetPerPerson
+            );
+
+            return possibleDestinations;
+        }
+
+        function getPlaces(destinationName) {
+            const placesData = {
+                "Maldives": [
+                    { 
+                        name: "Hulhumale Island", 
+                        image: "https://amazingworld.travel/wp-content/uploads/2022/12/Hulhumale-Island-beach-1.jpeg",
+                        description: "A reclaimed island with beautiful beaches and local culture."
+                    },
+                    { 
+                        name: "Male Fish Market", 
+                        image: "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/06/13/47/6e/male-fish-market.jpg?w=1200&h=-1&s=1",
+                        description: "Experience local life and see the impressive daily catch."
+                    },
+                    { 
+                        name: "Artificial Beach", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Findotoursadventures.com%2Fblog-details%2Fartificial-beach&psig=AOvVaw0L9nLroL_sDrXgmZklj9zS&ust=1742714731425000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCNiKs9aUnYwDFQAAAAAdAAAAABAE",
+                        description: "Popular recreational spot with water sports and events."
+                    }
+                ],
+                "Goa": [
+                    { 
+                        name: "Baga Beach", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fwww.tripadvisor.in%2FAttraction_Review-g635747-d2697362-Reviews-Baga_Beach-Baga_North_Goa_District_Goa.html&psig=AOvVaw2PnAMrYHc206BWId12oh-n&ust=1742715096704000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCPC77eOVnYwDFQAAAAAdAAAAABAE",
+                        description: "Famous beach with water sports and nightlife."
+                    },
+                    { 
+                        name: "Fort Aguada", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fimkarchitects.com%2Ffort-aguada-beach-resort-goa.php&psig=AOvVaw1AfbtyEBmjhMLdO0tuo3yE&ust=1742715148111000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCKDttvyVnYwDFQAAAAAdAAAAABAE",
+                        description: "17th-century Portuguese fort with a lighthouse."
+                    },
+                    { 
+                        name: "Anjuna Flea Market", 
+                        image: "https://cdn.abhibus.com/2024/06/Anjuna-Flea-Market-North-Goa.jpg",
+                        description: "Colorful market selling everything from clothes to spices."
+                    }
+                ],
+                "Varanasi": [
+                    { 
+                        name: "Dashashwamedh Ghat", 
+                        image: "https://www.connectingtraveller.com/images/localtip/1632587439images%20(91).jpeg",
+                        description: "Main ghat famous for its spectacular Ganga Aarti ceremony."
+                    },
+                    { 
+                        name: "Kashi Vishwanath Temple", 
+                        image: "https://upload.wikimedia.org/wikipedia/commons/f/ff/Kashi_Vishwanath.jpg",
+                        description: "One of the most famous Hindu temples dedicated to Lord Shiva."
+                    },
+                    { 
+                        name: "Sarnath", 
+                        image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT74MXd1gkC33m8nanfrzwXv1LtVkkatak2XA&s",
+                        description: "Buddhist pilgrimage site where Buddha gave his first sermon."
+                    }
+                ],
+                "Rishikesh": [
+                    { 
+                        name: "Laxman Jhula", 
+                        image: "https://www.justahotels.com/wp-content/uploads/2022/09/image-44.png",
+                        description: "Famous suspension bridge across the Ganges river."
+                    },
+                    { 
+                        name: "Triveni Ghat", 
+                        image: "https://s7ap1.scene7.com/is/image/incredibleindia/triveni-ghat-rishikesh-uttarakhand-2-attr-hero?qlt=82&ts=1726646213174",
+                        description: "Sacred bathing spot where three holy rivers meet."
+                    },
+                    { 
+                        name: "The Beatles Ashram", 
+                        image: "https://static.toiimg.com/photo/101518355.cms",
+                        description: "Abandoned ashram where The Beatles stayed in 1968."
+                    }
+                ],
+                "Nepal": [
+                    { 
+                        name: "Everest Base Camp", 
+                        image: "https://trekthehimalayas.com/images/EverestBaseCampTrek/GalleryDesktop/Summer/8ebcab01-64a4-4a6b-9a4c-f2b4de2650fc_EBC-2.webp",
+                        description: "Starting point for Mount Everest expeditions."
+                    },
+                    { 
+                        name: "Pokhara", 
+                        image: "https://www.acethehimalaya.com/wp-content/uploads/2024/02/things-to-do-in-pokhara.jpg.webp",
+                        description: "Lakeside city with stunning Himalayan views."
+                    }
+                ],
+                "Singapore": [
+                    { 
+                        name: "Marina Bay Sands", 
+                        image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTNcOuwBWcQFSWc9T48qNqSKBt4nQ_fX982FQ&s",
+                        description: "Iconic hotel with infinity pool and spectacular views."
+                    },
+                    { 
+                        name: "Gardens by the Bay", 
+                        image: "https://gardensbythebay.com.sg/content/dam/gbb-2021/image/things-to-do/attractions/supertree-grove/main/supertree-grove-main.jpg",
+                        description: "Nature park with futuristic Supertree Grove."
+                    }
+                ],
+                "Bali": [
+                    { 
+                        name: "Uluwatu Temple", 
+                        image: "https://balistarisland.com/wp-content/uploads/2016/04/uluwatusunset-2-800x600.jpg",
+                        description: "A stunning sea temple located on a cliff."
+                    },
+                    { 
+                        name: "Ubud Monkey Forest", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fwww.travelphotographyguru.com%2Ftravel-blogs%2Fwounded-monkey-in-ubud-bali&psig=AOvVaw0_MAmrGmpvwTu1-W8gGXjR&ust=1742715533564000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCOj0xbaXnYwDFQAAAAAdAAAAABAE",
+                        description: "A nature reserve and temple complex with playful monkeys."
+                    }
+                ],
+                "Jerusalem": [
+                    { 
+                        name: "Western Wall", 
+                        image: "https://www.touristisrael.com/wp-content/uploads/2021/10/shutterstock_591824696-1024x684.jpg",
+                        description: "A sacred site for Jewish prayer and pilgrimage."
+                    },
+                    { 
+                        name: "Church of the Holy Sepulchre", 
+                        image: "https://upload.wikimedia.org/wikipedia/commons/6/6d/Church_of_the_Holy_Sepulchre_by_Gerd_Eichmann_%28cropped%29.jpg",
+                        description: "A church built on the site of Jesus' crucifixion and burial."
+                    }
+                ],
+                "Costa Rica": [
+                    { 
+                        name: "Arenal Volcano", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fcostaricaexperts.com%2Fdestinations%2Farenal-volcano%2F&psig=AOvVaw3C5rc0rUH34kM9PnnQLDj3&ust=1742715606095000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCOCp7taXnYwDFQAAAAAdAAAAABAJ",
+                        description: "An active volcano surrounded by hot springs and rainforests."
+                    },
+                    { 
+                        name: "Manuel Antonio National Park", 
+                        image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTX3mzZQIZFjmRP7vvHul_FIyyuOEg-4nkXQA&s",
+                        description: "A park known for its beautiful beaches and wildlife."
+                    }
+                ],
+                "New Zealand": [
+                    { 
+                        name: "Milford Sound", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fwanderwiles.com%2F2022%2F12%2F15%2Fmilford-sound-a-new-zealand-treasure%2F&psig=AOvVaw1TLPBUGL0TfAdeuLzhxwTg&ust=1742715647876000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCMC19-qXnYwDFQAAAAAdAAAAABAE",
+                        description: "A fjord known for its dramatic scenery and waterfalls."
+                    },
+                    { 
+                        name: "Hobbiton Movie Set", 
+                        image: "https://www.google.co.in/url?sa=i&url=https%3A%2F%2Fwww.newzealand.com%2Fin%2Fplan%2Fbusiness%2Fhobbiton-movie-set-tours%2F&psig=AOvVaw0xQeByTprmls5ec_PyDsMP&ust=1742715669657000&source=images&cd=vfe&opi=89978449&ved=0CBQQjRxqFwoTCJik8fSXnYwDFQAAAAAdAAAAABAE",
+                        description: "The famous movie set from 'The Lord of the Rings' and 'The Hobbit'."
+                    }
+                ],
+                "Dubai": [
+                    { 
+                        name: "Burj Khalifa", 
+                        image: "https://cdn.twocontinents.com/explore_the_burj_khalifa_the_world_s_tallest_building_7ea0a0ca6d.jpg",
+                        description: "The tallest building in the world with an observation deck."
+                    },
+                    { 
+                        name: "Dubai Mall", 
+                        image: "https://media.admiddleeast.com/photos/6666a0658f4d59b9cc452255/16:9/w_3548,h_1996,c_limit/Dubai%20mall%20expansion%201.jpeg",
+                        description: "One of the largest shopping malls in the world."
+                    }
+                ],
+                "Tokyo": [
+                    { 
+                        name: "Shibuya Crossing", 
+                        image: "https://d1s09xku4jkn9v.cloudfront.net/uploads/2024/01/Things-to-do-near-Shibuya.jpg",
+                        description: "The world's busiest pedestrian crossing."
+                    },
+                    { 
+                        name: "Tokyo Skytree", 
+                        image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR5Ye9Obmt0v2CKWQZbOHVJ3agr2KPnJHIqBQ&s",
+                        description: "A broadcasting and observation tower with panoramic views."
+                    }
+                ]
+            };
+
+            return placesData[destinationName] || [
+                { 
+                    name: "Local Attractions", 
+                    image: "https://media1.thrillophilia.com/filestore/w9e527pv3uc3wo3ilau6nql4ek9u_201.jpg?w=350&h=210&dpr",
+                    description: "Explore the local culture and attractions."
+                }
+            ];
+        }
+
+        function getHotels(destinationName, totalBudget, people) {
+            const budgetPerPersonPerNight = (totalBudget / people) / 7;
+
+            const allHotels = {
+                "Maldives": [
+                    { 
+                        name: "Luxury Water Villa Resort", 
+                        image: "https://www.hideawaybeachmaldives.com/wp-content/uploads/2024/04/Water-Villa.jpg", 
+                        rating: 5.0, 
+                        cost: 800,
+                        description: "Exclusive overwater villas with direct ocean access and personal butler service."
+                    },
+                    { 
+                        name: "Maldives Beach Resort", 
+                        image: "https://media-cdn.tripadvisor.com/media/photo-s/29/7c/95/78/overwater-villas.jpg", 
+                        rating: 4.8, 
+                        cost: 500,
+                        description: "Beachfront property with spacious rooms and excellent dining options."
+                    },
+                    { 
+                        name: "Island Budget Stay", 
+                        image: "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/2c/b0/b9/d0/cheap-hotels.jpg?w=1200&h=-1&s=1", 
+                        rating: 3.9, 
+                        cost: 200,
+                        description: "Comfortable accommodations on a local island with authentic experiences."
+                    }
+                ],
+                "Goa": [
+                    { 
+                        name: "Beachfront Luxury Resort", 
+                        image: "https://imageio.forbes.com/specials-images/imageserve/648f06a6152abcf5ef5e44a9/e125175d2a6f8fed0c71b983c4d1368d/960x0.jpg?format=jpg&width=960", 
+                        rating: 4.7, 
+                        cost: 300,
+                        description: "Premium beachfront resort with multiple pools and spa facilities."
+                    },
+                    { 
+                        name: "Goa Boutique Hotel", 
+                        image: "https://media.vogue.in/wp-content/uploads/2020/07/goa-boutique-hotel-staycations-workations-in-goa-featured.jpg", 
+                        rating: 4.5, 
+                        cost: 150,
+                        description: "Charming boutique hotel with Portuguese-inspired architecture."
+                    },
+                    { 
+                        name: "Budget Beach Hostel", 
+                        image: "https://pix10.agoda.net/hotelImages/112/11284312/11284312_19122320250086275476.jpg?ca=13&ce=1&s=414x232", 
+                        rating: 4.0, 
+                        cost: 50,
+                        description: "Friendly hostel with private and dorm rooms, walking distance to the beach."
+                    }
+                ],
+                "Varanasi": [
+                    { 
+                        name: "Ganges View Palace Hotel", 
+                        image: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/246406317.jpg?k=87aebfddda78829a4ce7d412364d6d98547d33e3095a2293ee89c97f0144f3de&o=&hp=1", 
+                        rating: 4.6, 
+                        cost: 200,
+                        description: "Heritage hotel with stunning views of the Ganges River."
+                    },
+                    { 
+                        name: "Varanasi Comfort Inn", 
+                        image: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/323432922.jpg?k=bc6fa8464a49d89f98a47dfbeeee5e46f4123d93a2eab58ce49d6476d045661d&o=&hp=1", 
+                        rating: 4.2, 
+                        cost: 100,
+                        description: "Modern hotel with comfortable rooms and convenient location."
+                    },
+                    { 
+                        name: "Riverside Guesthouse", 
+                        image: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/229133028.jpg?k=0b5b54a23dd80833177d13c76d9aaa28d113c49463f8649b79b61e1e82310cda&o=&hp=1", 
+                        rating: 3.8, 
+                        cost: 40,
+                        description: "Simple guesthouse with authentic atmosphere and friendly hosts."
+                    }
+                ],
+                "Nepal": [
+                    { 
+                        name: "Himalayan Luxury Lodge", 
+                        image: "https://images.mrandmrssmith.com/images/1482x988/4828053-the-kumaon-hotel-uttarakhand-himalayas-india.jpg", 
+                        rating: 4.9, 
+                        cost: 300,
+                        description: "Premium accommodations with breathtaking mountain views."
+                    },
+                    { 
+                        name: "Trekker's Haven", 
+                        image: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/611178078.jpg?k=b986e6ea1ea5da2d9ce0926ca53221596aa489e4bde5041d22d9750bcc279abf&o=&hp=1", 
+                        rating: 4.3, 
+                        cost: 120,
+                        description: "Comfortable lodge catering to hikers and adventure seekers."
+                    }
+                ],
+                "Singapore": [
+                    { 
+                        name: "Marina Bay Luxury Hotel", 
+                        image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRj6Gk9Ql3n0lZW-paXxWT5ZLN8WKvNn5vPtA&s", 
+                        rating: 5.0, 
+                        cost: 500,
+                        description: "World-class luxury with skyline views and top-notch amenities."
+                    },
+                    { 
+                        name: "Singapore Business Hotel", 
+                        image: "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/0e/1f/14/45/the-fullerton-hotel-singapore.jpg?w=1200&h=-1&s=1", 
+                        rating: 4.5, 
+                        cost: 250,
+                        description: "Centrally located with excellent business facilities and services."
+                    }
+                ],
+                "Bali": [
+                    { 
+                        name: "Beachfront Villa", 
+                        image: "https://manage.isleblue.co/uploads/villas/images/3005/turks-and-caicos-villa-positano-2015-header_medium.jpg", 
+                        rating: 4.7, 
+                        cost: 300,
+                        description: "Luxurious villa with private pool and ocean views."
+                    },
+                    { 
+                        name: "Ubud Retreat", 
+                        image: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/422138671.jpg?k=ef8bf6f73b830f3ef77c114df8a96d00fa549c35382b56c1466bb6ead40cacf3&o=&hp=1", 
+                        rating: 4.5, 
+                        cost: 150,
+                        description: "A serene retreat surrounded by rice fields and forests."
+                    }
+                ],
+                "Jerusalem": [
+                    { 
+                        name: "Old City Hotel", 
+                        image: "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/1d/3d/34/c4/faros-hotel-old-city.jpg?w=900&h=500&s=1", 
+                        rating: 4.6, 
+                        cost: 200,
+                        description: "A hotel located in the heart of the Old City with historic charm."
+                    },
+                    { 
+                        name: "Modern Jerusalem Inn", 
+                        image: "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/01/c9/3c/1f/jerusalem-inn.jpg?w=700&h=-1&s=1", 
+                        rating: 4.2, 
+                        cost: 100,
+                        description: "A modern hotel with easy access to major attractions."
+                    }
+                ],
+                "Costa Rica": [
+                    { 
+                        name: "Rainforest Lodge", 
+                        image: "https://danumvalley.rainforestlodge.com/cdn/shop/products/Main-Lodge-Borneo-Rainforest_grande.jpg?v=1589505356", 
+                        rating: 4.8, 
+                        cost: 250,
+                        description: "A lodge nestled in the rainforest with eco-friendly amenities."
+                    },
+                    { 
+                        name: "Beachfront Bungalow", 
+                        image: "https://cdn.prod.website-files.com/62a4d7d9b64980f6cd0bfe1d/6633bbb12de0d863751d4bb0_Ambergris%20Cay%20All%20Inclusive%20Resort%20Beachfront%20Pool%20Suite%20View%20to%20Monck%20Beach_2000px.webp", 
+                        rating: 4.4, 
+                        cost: 150,
+                        description: "A cozy bungalow located right on the beach."
+                    }
+                ],
+                "New Zealand": [
+                    { 
+                        name: "Mountain View Lodge", 
+                        image: "https://i.lmpm.com/img/lmpm-company-store-prod/64e505f89d84b/properties/9c69e634-86dc-46db-aac6-45e3876c03b4/mountain_view_lodge_extra_photos__4_of_7_.jpg?w=2048&h=1152&q=60", 
+                        rating: 4.9, 
+                        cost: 300,
+                        description: "A lodge with stunning views of the Southern Alps."
+                    },
+                    { 
+                        name: "Lakefront Cabin", 
+                        image: "https://a0.muscache.com/im/pictures/3cc7acfe-5ddf-4cd6-8e85-d4157d109556.jpg?im_w=720", 
+                        rating: 4.5, 
+                        cost: 200,
+                        description: "A cozy cabin located by a serene lake."
+                    }
+                ],
+                "Dubai": [
+                    { 
+                        name: "Desert Oasis Resort", 
+                        image: "https://leisureopportunities.co.uk/images/HIGH8624_788182.jpg", 
+                        rating: 5.0, 
+                        cost: 500,
+                        description: "A luxurious resort located in the heart of the desert."
+                    },
+                    { 
+                        name: "City Center Hotel", 
+                        image: "https://pix10.agoda.net/hotelImages/445/445026/445026_16052109060042564518.jpg?ca=6&ce=1&s=414x232", 
+                        rating: 4.7, 
+                        cost: 300,
+                        description: "A modern hotel located in the bustling city center."
+                    }
+                ],
+                "Tokyo": [
+                    { 
+                        name: "Traditional Ryokan", 
+                        image: "https://upload.wikimedia.org/wikipedia/commons/2/27/Tamatsukuri_onsen_yado02s3648.jpg", 
+                        rating: 4.8, 
+                        cost: 250,
+                        description: "A traditional Japanese inn with tatami mats and futons."
+                    },
+                    { 
+                        name: "Modern Tokyo Hotel", 
+                        image: "https://media.cntraveler.com/photos/649dd83e24f68f7cfaae243c/16:9/w_2580,c_limit/Bulgari%20Tokyo-mar23-pr.jpg", 
+                        rating: 4.5, 
+                        cost: 200,
+                        description: "A sleek and modern hotel in the heart of Tokyo."
+                    }
+                ]
+            };
+
+            return (allHotels[destinationName] || [
+                { 
+                    name: "Local Accommodation", 
+                    image: "https://i.ytimg.com/vi/L-V1WY0fNdA/maxresdefault.jpg", 
+                    rating: 4.0, 
+                    cost: 100,
+                    description: "Comfortable and affordable local accommodation."
+                }
+            ]).filter(hotel => hotel.cost <= budgetPerPersonPerNight);
+        }
+
+        fetch('http://localhost:5000/trips', {
+    method: 'POST',
+    headers: {
+        'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+        destination: "Paris",
+        place: "Eiffel Tower",
+        hotel: "Hotel Paris",
+        budget: 1000,
+        description: "A beautiful trip to Paris.",
+        image: "path/to/image.jpg",
+    })
+})
+.then(response => response.json())
+.then(data => console.log(data))
+.catch(error => console.error('Error:', error));
+
+    </script>
+</body>
+</html>
